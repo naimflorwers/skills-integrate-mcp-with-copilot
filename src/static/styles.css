@@ -16,12 +16,47 @@ body {
 }
 
 header {
+  position: relative;
   text-align: center;
   padding: 20px 0;
   margin-bottom: 30px;
   background-color: #1a237e;
   color: white;
   border-radius: 5px;
+}
+
+.auth-controls {
+  position: absolute;
+  top: 15px;
+  right: 15px;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.auth-controls button {
+  white-space: nowrap;
+}
+
+.login-panel {
+  position: absolute;
+  top: 48px;
+  right: 0;
+  z-index: 1;
+  width: min(320px, calc(100vw - 40px));
+  padding: 16px;
+  color: #333;
+  text-align: left;
+  background: white;
+  border-radius: 5px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+}
+
+.auth-status {
+  position: absolute;
+  top: 58px;
+  right: 15px;
+  font-size: 13px;
 }
 
 header h1 {
@@ -190,6 +225,27 @@ button:hover {
 
 .hidden {
   display: none;
+}
+
+@media (max-width: 600px) {
+  header {
+    padding: 20px 12px 82px;
+  }
+
+  .auth-controls {
+    top: auto;
+    right: 12px;
+    bottom: 32px;
+    left: 12px;
+    justify-content: center;
+  }
+
+  .auth-status {
+    top: auto;
+    right: 12px;
+    bottom: 10px;
+    left: 12px;
+  }
 }
 
 footer {

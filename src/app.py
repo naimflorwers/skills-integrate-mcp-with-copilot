@@ -5,11 +5,22 @@ A super simple FastAPI application that allows students to view and sign up
 for extracurricular activities at Mergington High School.
 """
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import RedirectResponse
+from pydantic import BaseModel, Field
 import os
 from pathlib import Path
+
+from .teacher_auth import (
+    COOKIE_SECURE,
+    SESSION_COOKIE_NAME,
+    SESSION_MAX_AGE,
+    create_session_token,
+    load_teacher_accounts,
+    read_session_username,
+    verify_teacher_password,
+)
 
 app = FastAPI(title="Mergington High School API",
               description="API for viewing and signing up for extracurricular activities")
@@ -88,9 +99,88 @@ def get_activities():
     return activities
 
 
+class TeacherLogin(BaseModel):
+    username: str = Field(min_length=1)
+    password: str = Field(min_length=1)
+
+
+def _load_teacher_accounts_or_503() -> dict[str, dict[str, str]]:
+    try:
+        return load_teacher_accounts()
+    except (OSError, UnicodeError, ValueError) as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Teacher accounts are unavailable. Check the teacher credential file.",
+        ) from exc
+
+
+def _current_teacher(request: Request) -> str | None:
+    username = read_session_username(request.cookies.get(SESSION_COOKIE_NAME))
+    if username is None:
+        return None
+    if username not in _load_teacher_accounts_or_503():
+        return None
+    return username
+
+
+def _require_teacher(request: Request) -> str:
+    username = _current_teacher(request)
+    if username is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Teacher sign-in is required to manage registrations.",
+        )
+    return username
+
+
+@app.get("/auth/session")
+def get_auth_session(request: Request):
+    username = _current_teacher(request)
+    return {"authenticated": username is not None, "username": username}
+
+
+@app.post("/auth/login")
+def login_teacher(credentials: TeacherLogin, response: Response):
+    try:
+        authenticated = verify_teacher_password(
+            credentials.username, credentials.password
+        )
+    except (OSError, UnicodeError, ValueError) as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Teacher accounts are unavailable. Check the teacher credential file.",
+        ) from exc
+
+    if not authenticated:
+        raise HTTPException(status_code=401, detail="Invalid username or password.")
+    response.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=create_session_token(credentials.username),
+        max_age=SESSION_MAX_AGE,
+        httponly=True,
+        secure=COOKIE_SECURE,
+        samesite="strict",
+        path="/",
+    )
+    return {"message": "Signed in as teacher.", "username": credentials.username}
+
+
+@app.post("/auth/logout")
+def logout_teacher(response: Response):
+    response.delete_cookie(
+        key=SESSION_COOKIE_NAME,
+        httponly=True,
+        secure=COOKIE_SECURE,
+        samesite="strict",
+        path="/",
+    )
+    return {"message": "Signed out."}
+
+
 @app.post("/activities/{activity_name}/signup")
-def signup_for_activity(activity_name: str, email: str):
+def signup_for_activity(activity_name: str, email: str, request: Request):
     """Sign up a student for an activity"""
+    _require_teacher(request)
     # Validate activity exists
     if activity_name not in activities:
         raise HTTPException(status_code=404, detail="Activity not found")
@@ -111,8 +201,9 @@ def signup_for_activity(activity_name: str, email: str):
 
 
 @app.delete("/activities/{activity_name}/unregister")
-def unregister_from_activity(activity_name: str, email: str):
+def unregister_from_activity(activity_name: str, email: str, request: Request):
     """Unregister a student from an activity"""
+    _require_teacher(request)
     # Validate activity exists
     if activity_name not in activities:
         raise HTTPException(status_code=404, detail="Activity not found")
